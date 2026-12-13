@@ -9,8 +9,18 @@ import android.speech.RecognizerIntent
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
-import android.webkit.*
-import android.widget.*
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -257,7 +267,7 @@ class MainActivity : AppCompatActivity() {
         val js = """
             (function(){
                 window.__amzCfg={hideSponsored:$hideSp,includeRaw:$incJson,excludeRaw:$excJson,strictDim:$strictDim,aiApproved:$approvedJson};
-                function esc(s){return s.replace(/[.*+?^${'$'}{}()|[\]\\]/g,'\\$&');}
+                function esc(s){return s.replace(/[.*+?^\x24{}()|[\]\\]/g,'\\x24&');}
                 function matchT(txt,t,sd){
                     const e=esc(t);
                     const rx=(sd&&/^\d+(\.\d+)?/.test(t))?new RegExp('(?:^|[^0-9.])('+e+')(?![0-9])','i'):new RegExp('('+e+')','i');
