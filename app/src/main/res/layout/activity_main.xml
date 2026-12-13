@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#131921">
+
+    <WebView
+        android:id="@+id/webView"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <LinearLayout
+        android:id="@+id/filterBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="#131921"
+        android:padding="10dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/statsText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Amazon BS Filter • Ready"
+                android:textColor="#FEBD69"
+                android:textStyle="bold"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/togglePanelBtn"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:text="Filters"
+                android:textSize="12sp"
+                android:backgroundTint="#FEBD69"
+                android:textColor="#131921" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/filterControls"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone"
+            android:paddingTop="8dp">
+
+            <CheckBox
+                android:id="@+id/hideSponsoredCheck"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Hide Sponsored Ads"
+                android:textColor="#FFFFFF"
+                android:buttonTint="#FEBD69"
+                android:checked="true" />
+
+            <EditText
+                android:id="@+id/includeInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Must include (e.g. 7 in, 7 inch, 20 cm)"
+                android:textColor="#FFFFFF"
+                android:textColorHint="#999999"
+                android:textSize="13sp"
+                android:inputType="text"
+                android:maxLines="1" />
+
+            <EditText
+                android:id="@+id/excludeInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Exclude / Blocklist (comma-separated)"
+                android:textColor="#FFFFFF"
+                android:textColorHint="#999999"
+                android:textSize="13sp"
+                android:inputType="text"
+                android:maxLines="1" />
+
+            <CheckBox
+                android:id="@+id/strictDimCheck"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Strict Dimension Match (prevents 7 matching 17 or 27)"
+                android:textColor="#FFFFFF"
+                android:buttonTint="#FEBD69"
+                android:checked="true" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>
