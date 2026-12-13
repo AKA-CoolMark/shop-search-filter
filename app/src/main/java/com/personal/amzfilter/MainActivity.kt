@@ -203,7 +203,7 @@ class MainActivity : AppCompatActivity() {
             val itemsArr = try { JSONArray(unescaped) } catch (e: Exception) { return@evaluateJavascript }
             if (itemsArr.length() == 0) return@evaluateJavascript
 
-            val signature = "\$intentPrompt|${itemsArr.length()}\vert{}${itemsArr.optJSONObject(0)?.optString("asin")}"
+        val signature = intentPrompt + "_" + itemsArr.length() + "_" + itemsArr.optJSONObject(0)?.optString("asin")
             if (!force && signature == lastAiSignature) return@evaluateJavascript
             lastAiSignature = signature
 
