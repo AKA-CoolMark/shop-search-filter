@@ -9,18 +9,8 @@ import android.speech.RecognizerIntent
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
-import android.webkit.CookieManager
-import android.webkit.JavascriptInterface
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.Button
-import android.widget.CheckBox
-import android.widget.EditText
-import android.widget.ImageButton
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Toast
+import android.webkit.*
+import android.widget.*
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -49,8 +39,8 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            val spoken = matches?.firstOrNull()?.trim().orEmpty()
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()?.trim().orEmpty()
             if (spoken.isNotEmpty()) {
                 aiIntentInput.setText(spoken)
                 triggerAiFilter(force = true)
@@ -64,7 +54,6 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         val prefs = getSharedPreferences("AmzFilterPrefs", Context.MODE_PRIVATE)
-
         webView = findViewById(R.id.webView)
         statsText = findViewById(R.id.statsText)
         val jumpMatchBtn: Button = findViewById(R.id.jumpMatchBtn)
@@ -99,7 +88,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 speechLauncher.launch(intent)
             } catch (e: Exception) {
-                Toast.makeText(this, "Voice input unavailable on this device", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Voice input unavailable", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -108,8 +97,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         jumpMatchBtn.setOnClickListener {
-            val incText = includeInput.text.toString().trim()
-            if (incText.isEmpty()) {
+            if (includeInput.text.toString().trim().isEmpty()) {
                 Toast.makeText(this, "Enter a 'Must include' keyword in Filters first", Toast.LENGTH_SHORT).show()
             } else {
                 injectAndRunFilter()
@@ -129,7 +117,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.addJavascriptInterface(FilterBridge(), "AndroidFilter")
-
         webView.webChromeClient = WebChromeClient()
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -187,7 +174,6 @@ class MainActivity : AppCompatActivity() {
     private fun triggerAiFilter(force: Boolean = false) {
         val intentPrompt = aiIntentInput.text.toString().trim()
         val apiKey = apiKeyInput.text.toString().trim()
-
         if (intentPrompt.isEmpty()) {
             aiApprovedAsins = null
             injectAndRunFilter()
@@ -200,26 +186,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        webView.evaluateJavascript("""
-            (function() {
-                const items = [];
-                document.querySelectorAll('[data-component-type="s-search-result"], .s-result-item[data-asin]').forEach(card => {
-                    const asin = card.getAttribute('data-asin');
-                    if (!asin) return;
-                    const titleEl = card.querySelector('h2, .a-size-base-plus, .a-size-medium');
-                    const title = (titleEl ? titleEl.innerText : card.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 260);
-                    if (title) items.push({ asin: asin, title: title });
-                });
-                return JSON.stringify(items);
-            })();
-        """.trimIndent()) { rawJson ->
+        val grabJs = "(function(){const items=[];document.querySelectorAll('[data-component-type=\"s-search-result\"], .s-result-item[data-asin]').forEach(c=>{const a=c.getAttribute('data-asin');if(!a)return;const h=c.querySelector('h2');const t=(h?h.innerText:c.innerText||'').replace(/\\s+/g,' ').trim().slice(0,260);if(t)items.push({asin:a,title:t});});return JSON.stringify(items);})();"
+        webView.evaluateJavascript(grabJs) { rawJson ->
             if (rawJson == null || rawJson == "null") return@evaluateJavascript
-            val unescaped = try {
-                JSONObject("{\"v\":\$rawJson}").getString("v")
-            } catch (e: Exception) {
-                return@evaluateJavascript
-            }
-
+            val unescaped = try { JSONObject("{\"v\":\$rawJson}").getString("v") } catch (e: Exception) { return@evaluateJavascript }
             val itemsArr = try { JSONArray(unescaped) } catch (e: Exception) { return@evaluateJavascript }
             if (itemsArr.length() == 0) return@evaluateJavascript
 
@@ -228,18 +198,17 @@ class MainActivity : AppCompatActivity() {
             lastAiSignature = signature
 
             statsText.text = "AI reviewing \${itemsArr.length()} items..."
-
             thread {
                 try {
                     val approved = callGeminiIntentFilter(apiKey, intentPrompt, itemsArr)
                     runOnUiThread {
                         aiApprovedAsins = approved
                         injectAndRunFilter()
-                        Toast.makeText(this, "AI kept ${approved.size} of${itemsArr.length()} items", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "AI kept ${approved.size} of${itemsArr.length()}", Toast.LENGTH_SHORT).show()
                     }
                 } catch (e: Exception) {
                     runOnUiThread {
-                        Toast.makeText(this, "AI Error: \${e.message?.take(60)}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "AI Error: \${e.message?.take(50)}", Toast.LENGTH_LONG).show()
                         injectAndRunFilter()
                     }
                 }
@@ -256,58 +225,26 @@ class MainActivity : AppCompatActivity() {
             connectTimeout = 15000
             readTimeout = 20000
         }
-
-        val prompt = """
-            You are a strict shopping search filter.
-            User's true search intent: "\$userIntent"
-            
-            Review the following Amazon search result items (each has an "asin" and "title").
-            Return ONLY the ASINs of items that genuinely match the spirit of what the user wants to buy.
-            Exclude accessories, storage boxes, stands, replacements, or items that merely mention fitting the target item.
-            
-            Items:
-            \$itemsArr
-            
-            Respond ONLY with a valid JSON array of matching ASIN strings, e.g. ["B001", "B002"]. No markdown, no explanation.
-        """.trimIndent()
-
-        val body = JSONObject().apply {
-            put("contents", JSONArray().put(
-                JSONObject().put("parts", JSONArray().put(
-                    JSONObject().put("text", prompt)
-                ))
-            ))
-            put("generationConfig", JSONObject().apply {
-                put("temperature", 0.0)
-                put("responseMimeType", "application/json")
-            })
-        }
+        val prompt = "Strict shopping filter. User intent: \"\$userIntent\". Return ONLY a JSON array of ASIN strings from these items that genuinely match what the user wants to buy (exclude boxes, stands, covers, or accessories that merely fit it): \$itemsArr"
+        val body = JSONObject()
+            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+            .put("generationConfig", JSONObject().put("temperature", 0.0).put("responseMimeType", "application/json"))
 
         conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-
         val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val respText = stream.bufferedReader().use { it.readText() }
-        if (code !in 200..299) {
-            throw RuntimeException("HTTP \$code")
-        }
+        val respText = (if (code in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() }
+        if (code !in 200..299) throw RuntimeException("HTTP \$code")
 
-        val root = JSONObject(respText)
-        val text = root.getJSONArray("candidates")
-            .getJSONObject(0)
-            .getJSONObject("content")
-            .getJSONArray("parts")
-            .getJSONObject(0)
-            .getString("text")
-            .trim()
+        val text = JSONObject(respText)
+            .getJSONArray("candidates").getJSONObject(0)
+            .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
+            .getString("text").trim()
+            .removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
 
-        val cleaned = text.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-        val arr = JSONArray(cleaned)
-        val result = mutableSetOf<String>()
-        for (i in 0 until arr.length()) {
-            result.add(arr.getString(i))
-        }
-        return result
+        val arr = JSONArray(text)
+        val res = mutableSetOf<String>()
+        for (i in 0 until arr.length()) res.add(arr.getString(i))
+        return res
     }
 
     private fun injectAndRunFilter() {
@@ -318,194 +255,98 @@ class MainActivity : AppCompatActivity() {
         val approvedJson = if (aiApprovedAsins != null) JSONArray(aiApprovedAsins!!.toList()).toString() else "null"
 
         val js = """
-            (function() {
-                window.__amzCfg = {
-                    hideSponsored: $hideSp,
-                    includeRaw: $incJson,
-                    excludeRaw: $excJson,
-                    strictDim: $strictDim,
-                    aiApproved: $approvedJson
-                };
-
-                function escapeRegex(s) {
-                    return s.replace(/[.*+?^${'$'}{}()|[\]\\]/g, '\\$&');
+            (function(){
+                window.__amzCfg={hideSponsored:$hideSp,includeRaw:$incJson,excludeRaw:$excJson,strictDim:$strictDim,aiApproved:$approvedJson};
+                function esc(s){return s.replace(/[.*+?^${'$'}{}()|[\]\\]/g,'\\$&');}
+                function matchT(txt,t,sd){
+                    const e=esc(t);
+                    const rx=(sd&&/^\d+(\.\d+)?/.test(t))?new RegExp('(?:^|[^0-9.])('+e+')(?![0-9])','i'):new RegExp('('+e+')','i');
+                    return rx.test(txt);
                 }
-
-                function buildTermRegex(term, strictDim) {
-                    const escaped = escapeRegex(term);
-                    if (strictDim && /^\d+(\.\d+)?/.test(term)) {
-                        return new RegExp('(?:^|[^0-9.])(' + escaped + ')(?![0-9])', 'i');
-                    }
-                    return new RegExp('(' + escaped + ')', 'i');
+                function isSp(c,txt,lines){
+                    if(c.classList.contains('AdHolder')||c.getAttribute('data-component-type')==='sp-sponsored-result')return true;
+                    if(c.querySelector('.puis-sponsored-label-text,[data-component-type="sp-sponsored-result"],[aria-label*="Sponsored"],[data-cel-widget*="sp_"]'))return true;
+                    if(lines.some(l=>l==='sponsored'||l==='sponsored ad'||l.startsWith('sponsored ')))return true;
+                    return lines.some(l=>l.replace(/\s+/g,'')==='sponsored');
                 }
-
-                function matchesTerm(text, term, strictDim) {
-                    return buildTermRegex(term, strictDim).test(text);
-                }
-
-                function detectSponsored(card, text, lines) {
-                    if (card.classList.contains('AdHolder')) return true;
-                    if (card.getAttribute('data-component-type') === 'sp-sponsored-result') return true;
-                    if (card.querySelector('.puis-sponsored-label-text, [data-component-type="sp-sponsored-result"], [aria-label*="Sponsored"], [data-cel-widget*="sp_"], [data-ad-feedback]')) return true;
-                    if (lines.some(l => l === 'sponsored' || l === 'sponsored ad' || l.startsWith('sponsored '))) return true;
-                    const collapsed = text.replace(/\s+/g, '');
-                    if (collapsed.includes('sponsored') && lines.some(l => l.replace(/\s+/g, '') === 'sponsored')) return true;
-                    return false;
-                }
-
-                window.__clearHighlights = function() {
-                    document.querySelectorAll('mark.amz-bs-highlight').forEach(mark => {
-                        const parent = mark.parentNode;
-                        if (parent) {
-                            parent.replaceChild(document.createTextNode(mark.textContent || ''), mark);
-                            parent.normalize();
-                        }
+                window.__clearHighlights=function(){
+                    document.querySelectorAll('mark.amz-bs-highlight').forEach(m=>{
+                        if(m.parentNode){m.parentNode.replaceChild(document.createTextNode(m.textContent||''),m);m.parentNode.normalize();}
                     });
                 };
-
-                window.__highlightMatches = function(incTerms, strictDim) {
+                window.__highlightMatches=function(terms,sd){
                     window.__clearHighlights();
-                    if (!incTerms.length || !document.body) return;
-
-                    const regexes = incTerms.map(t => {
-                        const escaped = escapeRegex(t);
-                        if (strictDim && /^\d+(\.\d+)?/.test(t)) {
-                            return new RegExp('(^|[^0-9.])(' + escaped + ')(?![0-9])', 'gi');
-                        }
-                        return new RegExp('()(' + escaped + ')', 'gi');
+                    if(!terms.length||!document.body)return;
+                    const rxs=terms.map(t=>{
+                        const e=esc(t);
+                        return(sd&&/^\d+(\.\d+)?/.test(t))?new RegExp('(^|[^0-9.])('+e+')(?![0-9])','gi'):new RegExp('()('+e+')','gi');
                     });
-
-                    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
-                        acceptNode: function(node) {
-                            if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
-                            const el = node.parentElement;
-                            if (!el) return NodeFilter.FILTER_REJECT;
-                            const tag = el.tagName;
-                            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'MARK') return NodeFilter.FILTER_REJECT;
-                            if (el.offsetParent === null) return NodeFilter.FILTER_REJECT;
-                            return NodeFilter.FILTER_ACCEPT;
-                        }
-                    });
-
-                    const textNodes = [];
-                    let n;
-                    while ((n = walker.nextNode())) textNodes.push(n);
-
-                    textNodes.forEach(node => {
-                        const val = node.nodeValue;
-                        for (const rx of regexes) {
-                            rx.lastIndex = 0;
-                            if (rx.test(val)) {
-                                rx.lastIndex = 0;
-                                const frag = document.createDocumentFragment();
-                                let lastIdx = 0;
-                                let m;
-                                while ((m = rx.exec(val)) !== null) {
-                                    const prefix = m[1] || '';
-                                    const matched = m[2] || '';
-                                    const matchStart = m.index + prefix.length;
-                                    if (matchStart > lastIdx) {
-                                        frag.appendChild(document.createTextNode(val.slice(lastIdx, matchStart)));
-                                    }
-                                    const mark = document.createElement('mark');
-                                    mark.className = 'amz-bs-highlight';
-                                    mark.style.cssText = 'background:#FEBD69;color:#131921;font-weight:bold;padding:1px 3px;border-radius:3px;';
-                                    mark.textContent = matched;
-                                    frag.appendChild(mark);
-                                    lastIdx = matchStart + matched.length;
+                    const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode:n=>{
+                        if(!n.nodeValue||!n.nodeValue.trim())return 2;
+                        const el=n.parentElement;
+                        if(!el||['SCRIPT','STYLE','NOSCRIPT','MARK'].includes(el.tagName)||el.offsetParent===null)return 2;
+                        return 1;
+                    }});
+                    const nodes=[];let n;while((n=w.nextNode()))nodes.push(n);
+                    nodes.forEach(node=>{
+                        const val=node.nodeValue;
+                        for(const rx of rxs){
+                            rx.lastIndex=0;
+                            if(rx.test(val)){
+                                rx.lastIndex=0;
+                                const f=document.createDocumentFragment();let last=0,m;
+                                while((m=rx.exec(val))!==null){
+                                    const st=m.index+(m[1]||'').length;
+                                    if(st>last)f.appendChild(document.createTextNode(val.slice(last,st)));
+                                    const mk=document.createElement('mark');
+                                    mk.className='amz-bs-highlight';
+                                    mk.style.cssText='background:#FEBD69;color:#131921;font-weight:bold;padding:1px 3px;border-radius:3px;';
+                                    mk.textContent=m[2];f.appendChild(mk);last=st+m[2].length;
                                 }
-                                if (lastIdx < val.length) {
-                                    frag.appendChild(document.createTextNode(val.slice(lastIdx)));
-                                }
-                                if (node.parentNode) {
-                                    node.parentNode.replaceChild(frag, node);
-                                }
+                                if(last<val.length)f.appendChild(document.createTextNode(val.slice(last)));
+                                if(node.parentNode)node.parentNode.replaceChild(f,node);
                                 break;
                             }
                         }
                     });
                 };
-
-                window.__matchIndex = -1;
-                window.__jumpToNextMatch = function() {
-                    const marks = Array.from(document.querySelectorAll('mark.amz-bs-highlight')).filter(m => m.offsetParent !== null);
-                    if (!marks.length) {
-                        if (window.AndroidFilter) window.AndroidFilter.notify("No visible keyword matches on this page");
-                        return;
-                    }
-                    marks.forEach(m => {
-                        m.style.outline = 'none';
-                        m.style.background = '#FEBD69';
-                    });
-                    window.__matchIndex = (window.__matchIndex + 1) % marks.length;
-                    const target = marks[window.__matchIndex];
-                    target.style.background = '#FF6200';
-                    target.style.color = '#FFFFFF';
-                    target.style.outline = '3px solid #FEBD69';
-                    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    if (window.AndroidFilter) {
-                        window.AndroidFilter.notify('Match ' + (window.__matchIndex + 1) + ' of ' + marks.length);
-                    }
+                window.__matchIndex=-1;
+                window.__jumpToNextMatch=function(){
+                    const marks=Array.from(document.querySelectorAll('mark.amz-bs-highlight')).filter(m=>m.offsetParent!==null);
+                    if(!marks.length){if(window.AndroidFilter)window.AndroidFilter.notify('No visible matches');return;}
+                    marks.forEach(m=>{m.style.outline='none';m.style.background='#FEBD69';});
+                    window.__matchIndex=(window.__matchIndex+1)%marks.length;
+                    const t=marks[window.__matchIndex];
+                    t.style.background='#FF6200';t.style.color='#FFF';t.style.outline='3px solid #FEBD69';
+                    t.scrollIntoView({behavior:'smooth',block:'center'});
+                    if(window.AndroidFilter)window.AndroidFilter.notify('Match '+(window.__matchIndex+1)+' of '+marks.length);
                 };
-
-                window.__runAmzFilter = function() {
-                    const cfg = window.__amzCfg;
-                    if (!cfg) return;
-
-                    const incTerms = cfg.includeRaw.toLowerCase().split(',').map(t => t.trim()).filter(Boolean);
-                    const excTerms = cfg.excludeRaw.toLowerCase().split(',').map(t => t.trim()).filter(Boolean);
-
-                    if (cfg.hideSponsored) {
-                        document.querySelectorAll('[data-cel-widget*="loom-desktop-top-slot"], [data-cel-widget*="sp_"], .s-widget-container-height-auto [aria-label*="Sponsored"]').forEach(ad => {
-                            const container = ad.closest('.s-widget-container') || ad;
-                            container.style.display = 'none';
-                        });
+                window.__runAmzFilter=function(){
+                    const cfg=window.__amzCfg;if(!cfg)return;
+                    const inc=cfg.includeRaw.toLowerCase().split(',').map(t=>t.trim()).filter(Boolean);
+                    const exc=cfg.excludeRaw.toLowerCase().split(',').map(t=>t.trim()).filter(Boolean);
+                    if(cfg.hideSponsored){
+                        document.querySelectorAll('[data-cel-widget*="sp_"],.s-widget-container-height-auto [aria-label*="Sponsored"]').forEach(a=>{(a.closest('.s-widget-container')||a).style.display='none';});
                     }
-
-                    const cards = document.querySelectorAll('[data-component-type="s-search-result"], .s-result-item[data-asin]');
-                    let shown = 0;
-                    let hidden = 0;
-
-                    cards.forEach(card => {
-                        const asin = card.getAttribute('data-asin');
-                        if (!asin) return;
-
-                        const text = (card.innerText || '').toLowerCase();
-                        const lines = text.split('\n').map(l => l.trim());
-                        const isSponsored = detectSponsored(card, text, lines);
-
-                        let hide = false;
-                        if (cfg.hideSponsored && isSponsored) hide = true;
-                        if (!hide && excTerms.length > 0 && excTerms.some(t => matchesTerm(text, t, cfg.strictDim))) hide = true;
-                        if (!hide && incTerms.length > 0 && !incTerms.some(t => matchesTerm(text, t, cfg.strictDim))) hide = true;
-                        if (!hide && Array.isArray(cfg.aiApproved) && !cfg.aiApproved.includes(asin)) hide = true;
-
-                        if (hide) {
-                            card.style.display = 'none';
-                            hidden++;
-                        } else {
-                            card.style.display = '';
-                            shown++;
-                        }
+                    let shown=0,hidden=0;
+                    document.querySelectorAll('[data-component-type="s-search-result"],.s-result-item[data-asin]').forEach(c=>{
+                        const asin=c.getAttribute('data-asin');if(!asin)return;
+                        const txt=(c.innerText||'').toLowerCase();
+                        const lines=txt.split('\n').map(l=>l.trim());
+                        let hide=false;
+                        if(cfg.hideSponsored&&isSp(c,txt,lines))hide=true;
+                        if(!hide&&exc.length>0&&exc.some(t=>matchT(txt,t,cfg.strictDim)))hide=true;
+                        if(!hide&&inc.length>0&&!inc.some(t=>matchT(txt,t,cfg.strictDim)))hide=true;
+                        if(!hide&&Array.isArray(cfg.aiApproved)&&!cfg.aiApproved.includes(asin))hide=true;
+                        if(hide){c.style.display='none';hidden++;}else{c.style.display='';shown++;}
                     });
-
-                    window.__highlightMatches(incTerms, cfg.strictDim);
-
-                    if (window.AndroidFilter) {
-                        window.AndroidFilter.updateStats(shown, hidden);
-                    }
+                    window.__highlightMatches(inc,cfg.strictDim);
+                    if(window.AndroidFilter)window.AndroidFilter.updateStats(shown,hidden);
                 };
-
-                if (!window.__amzObserverAttached && document.body) {
-                    window.__amzObserverAttached = true;
-                    let timer = null;
-                    const obs = new MutationObserver(() => {
-                        clearTimeout(timer);
-                        timer = setTimeout(() => window.__runAmzFilter(), 250);
-                    });
-                    obs.observe(document.body, { childList: true, subtree: true });
+                if(!window.__amzObserverAttached&&document.body){
+                    window.__amzObserverAttached=true;let tm=null;
+                    new MutationObserver(()=>{clearTimeout(tm);tm=setTimeout(()=>window.__runAmzFilter(),250);}).observe(document.body,{childList:true,subtree:true});
                 }
-
                 window.__runAmzFilter();
             })();
         """.trimIndent()
@@ -519,16 +360,12 @@ class MainActivity : AppCompatActivity() {
     inner class FilterBridge {
         @JavascriptInterface
         fun updateStats(shown: Int, hidden: Int) {
-            runOnUiThread {
-                statsText.text = "Showing $shown | Hidden $hidden"
-            }
+            runOnUiThread { statsText.text = "Showing $shown | Hidden $hidden" }
         }
 
         @JavascriptInterface
         fun notify(msg: String) {
-            runOnUiThread {
-                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
-            }
+            runOnUiThread { Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show() }
         }
     }
 }
